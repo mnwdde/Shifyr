@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#121214">
+<title>ШифърЧат</title>
+<style>
+:root{--bg:#121214;--p:#1c1c20;--l:#2a2a30;--t:#f2f2f4;--m:#8e8e98;--a:#3b9ae1;--me:#2b5278;--g:#4cc38a}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:var(--bg);color:var(--t);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+.pg{position:fixed;inset:0;max-width:640px;margin:0 auto;display:flex;flex-direction:column;background:var(--bg)}
+.hide{display:none}
+header{display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:var(--p)}
+header h1{font-size:20px;flex:1}
+header small{display:block;color:var(--m);font-size:13px}
+header button{font-size:22px;padding:4px 8px;border-radius:8px}
+.av{width:48px;height:48px;border-radius:50%;display:grid;place-items:center;font-weight:600;flex:none;position:relative}
+.av.on::after{content:"";position:absolute;right:0;bottom:0;width:12px;height:12px;border-radius:50%;background:var(--g);border:2px solid var(--bg)}
+.row{display:flex;gap:12px;align-items:center;padding:10px 14px;width:100%;text-align:left}
+.row:hover{background:var(--p)}
+.row .c{flex:1;min-width:0}
+.row b,.row small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row small{color:var(--m)}
+.row .r{text-align:right;color:var(--m);font-size:13px}
+.bd{background:var(--a);color:#fff;border-radius:11px;min-width:22px;padding:0 6px;font-size:13px;display:inline-block;text-align:center;margin-top:4px}
+.rq{padding:10px 14px;background:var(--p);border-bottom:1px solid var(--l);display:flex;gap:10px;align-items:center}
+.rq span{flex:1}
+.rq button{background:var(--a);border-radius:8px;padding:6px 12px}
+.rq button.x{background:var(--l)}
+#ls,#ms{flex:1;overflow-y:auto}
+#ms{padding:12px;display:flex;flex-direction:column;gap:6px}
+.b{max-width:80%;padding:7px 11px;border-radius:14px;background:var(--l);align-self:flex-start;white-space:pre-wrap;word-break:break-word}
+.b.me{background:var(--me);align-self:flex-end}
+.b img{display:block;max-width:100%;max-height:320px;border-radius:8px;margin-bottom:2px}
+.b i{display:block;font-size:11px;color:var(--m);text-align:right;font-style:normal}
+footer{display:flex;gap:8px;align-items:center;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:var(--p)}
+footer input[type=text]{flex:1;background:var(--l);border:0;border-radius:20px;padding:10px 14px;outline:0}
+footer label,footer button{font-size:22px;padding:4px 8px;cursor:pointer}
+.empty{color:var(--m);text-align:center;padding:48px 24px}
+#au{justify-content:center;padding:24px;gap:12px}
+#au h1{font-size:30px;margin-bottom:8px}
+#au input{background:var(--p);border:1px solid var(--l);border-radius:10px;padding:12px;outline:0}
+#au input:focus{border-color:var(--a)}
+#au button{background:var(--a);border-radius:10px;padding:12px;font-weight:600}
+#er{color:#ff7a7a;min-height:1.4em;font-size:14px}
+button:focus-visible{outline:2px solid var(--a)}
+</style>
+</head>
+<body>
+
+<div id="au" class="pg hide">
+  <h1>ШифърЧат</h1>
+  <input id="u" placeholder="Избери си потребителско име" autocapitalize="off" autocomplete="username">
+  <div id="er"></div>
+  <button onclick="login()">Влез</button>
+</div>
+
+<div id="lv" class="pg hide">
+  <header><h1 id="me">ШифърЧат</h1><button onclick="addFriend()" title="Добави приятел">＋</button><button onclick="out()" title="Изход">⎋</button></header>
+  <div id="rq"></div>
+  <div id="ls"></div>
+</div>
+
+<div id="cv" class="pg hide">
+  <header><button onclick="back()" title="Назад">←</button><div id="ch" style="display:flex;gap:10px;align-items:center"></div></header>
+  <div id="ms"></div>
+  <footer>
+    <label title="Снимка">📎<input type="file" accept="image/*" hidden onchange="upImg(this)"></label>
+    <input id="t" type="text" placeholder="Съобщение" autocomplete="off">
+    <button onclick="send()" title="Изпрати">➤</button>
+  </footer>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+const $=s=>document.querySelector(s), NAME=/^[a-z0-9_]{3,20}$/;
+let U=localStorage.u||'',F=JSON.parse(localStorage.f||'{}'),M=JSON.parse(localStorage.m||'{}'),R=JSON.parse(localStorage.rd||'{}');
+let peer,C={},cur=null;
+
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const on=n=>!!(C[n]&&C[n].open);
+const av=(n,x='')=>`<div class="av ${x}" style="background:hsl(${[...n].reduce((a,c)=>a+c.charCodeAt(0),0)*47%360} 50% 42%)">${esc(n.slice(0,2).toUpperCase())}</div>`;
+const tm=t=>{const d=new Date(t);return d.toDateString()==new Date().toDateString()?d.toLocaleTimeString('bg',{hour:'2-digit',minute:'2-digit'}):d.toLocaleDateString('bg',{day:'numeric',month:'short'})};
+const show=id=>['au','lv','cv'].forEach(x=>$('#'+x).classList.toggle('hide',x!=id));
+const sv=()=>{try{localStorage.f=JSON.stringify(F);localStorage.m=JSON.stringify(M);localStorage.rd=JSON.stringify(R)}catch{alert('Паметта на браузъра е пълна. Изтрий данни на сайта или по-малко снимки.')}};
+const IMG=/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/;
+
+function login(){
+  const n=$('#u').value.trim().toLowerCase();
+  if(!NAME.test(n))return $('#er').textContent='Име: 3–20 знака, само a-z, цифри и _';
+  if(n!=U){F={};M={};R={}}
+  U=n;localStorage.u=n;start();
+}
+function out(){if(confirm('Излизане? Приятелите и съобщенията в този браузър се изтриват.')){localStorage.clear();location.reload()}}
+
+function start(){
+  show('lv');$('#me').textContent=U;
+  peer=new Peer('sc-'+U);
+  peer.on('open',()=>tryAll());
+  peer.on('connection',wire);
+  peer.on('disconnected',()=>peer.reconnect());
+  peer.on('error',e=>{
+    if(e.type=='unavailable-id'){delete localStorage.u;U='';show('au');$('#er').textContent='Името е заето или е отворено на друго устройство.';peer.destroy()}
+  });
+  draw();
+}
+
+function wire(c){
+  const n=String(c.peer).slice(3);if(!NAME.test(n))return;
+  const up=()=>{C[n]=c;hello(n);draw()};
+  c.open?up():c.on('open',up);
+  c.on('data',d=>got(n,d));
+  c.on('close',()=>{if(C[n]==c)delete C[n];draw()});
+  c.on('error',()=>{});
+}
+function tx(n,o){if(on(n))C[n].send(o)}
+function hello(n){const f=F[n];if(!f)return;
+  if(f.st=='out')tx(n,{k:'req'});
+  else if(f.st=='ok'){tx(n,{k:'req'});flush(n)}}
+function flush(n){(M[n]||[]).filter(m=>m.me&&!m.ok).forEach(m=>tx(n,{k:'m',id:m.id,t:m.t,body:m.body,img:m.img}))}
+function tryAll(){Object.keys(F).forEach(n=>{if((F[n].st=='ok'||F[n].st=='out')&&!on(n))wire(peer.connect('sc-'+n,{reliable:true}))})}
+setInterval(()=>{if(peer&&peer.open)tryAll()},10000);
+
+function got(n,d){
+  if(!d||typeof d!='object')return;
+  const f=F[n];
+  if(d.k=='req'){
+    if(!f)F[n]={st:'in'};
+    else if(f.st=='out'||f.st=='ok'){f.st='ok';tx(n,{k:'acc'});flush(n)}
+  }else if(d.k=='acc'&&f&&f.st=='out'){f.st='ok';flush(n)}
+  else if(d.k=='m'&&f&&f.st=='ok'&&typeof d.id=='string'&&d.id.length<60){
+    const l=M[n]=M[n]||[];
+    if(!l.some(m=>m.id==d.id)){
+      const body=typeof d.body=='string'?d.body.slice(0,5000):'',img=typeof d.img=='string'&&IMG.test(d.img)&&d.img.length<600000?d.img:'';
+      l.push({id:d.id,me:0,t:+d.t||Date.now(),body,img});
+      if(document.hidden&&Notification.permission=='granted')new Notification(n,{body:body||'📷 Снимка'});
+    }
+    tx(n,{k:'ack',id:d.id});
+  }else if(d.k=='ack'){const m=(M[n]||[]).find(x=>x.id==d.id);if(m)m.ok=1}
+  sv();draw();
+}
+
+function draw(){
+  if(!U)return;
+  $('#rq').innerHTML=Object.keys(F).filter(n=>F[n].st=='in').map(n=>`<div class="rq"><span><b>${esc(n)}</b> иска да бъдете приятели</span><button onclick="ans('${esc(n)}',1)">Приеми</button><button class="x" onclick="ans('${esc(n)}',0)">Откажи</button></div>`).join('');
+  const fr=Object.keys(F).filter(n=>F[n].st=='ok'||F[n].st=='out').map(n=>{
+    const l=M[n]||[],last=l[l.length-1];
+    return{n,last,un:l.filter(m=>!m.me&&m.t>(R[n]||0)).length,t:last?last.t:0}}).sort((a,b)=>b.t-a.t);
+  $('#ls').innerHTML=fr.length?fr.map(x=>`<button class="row" onclick="openChat('${x.n}')">${av(x.n,on(x.n)?'on':'')}<div class="c"><b>${esc(x.n)}</b><small>${F[x.n].st=='out'?'Чака се потвърждение…':x.last?(x.last.me?'Ти: ':'')+esc(x.last.body||'📷 Снимка'):(on(x.n)?'В мрежата':'Няма съобщения')}</small></div><div class="r">${x.last?tm(x.last.t):''}${x.un?`<br><span class="bd">${x.un}</span>`:''}</div></button>`).join('')
+    :'<div class="empty">Още нямаш приятели.<br>Натисни ＋ и въведи потребителско име.<br><br>Приятелят ти трябва да е отворил страницата.</div>';
+  if(cur)drawChat();
+}
+
+function addFriend(){
+  const n=(prompt('Потребителско име на приятеля:')||'').trim().toLowerCase();
+  if(!n)return;if(!NAME.test(n)||n==U)return alert('Невалидно име');
+  if(F[n]&&F[n].st!='no')return alert('Вече го имаш');
+  F[n]={st:'out'};sv();tryAll();draw();
+  alert('Поканата ще стигне, когато '+n+' отвори страницата.');
+}
+function ans(n,ok){
+  if(ok){F[n].st='ok';tx(n,{k:'acc'});tryAll()}else F[n].st='no';
+  sv();draw();
+}
+
+function openChat(n){
+  cur=n;$('#ch').innerHTML=av(n).replace('class="av "','class="av" ')+`<div><b>${esc(n)}</b><small id="pr"></small></div>`;
+  const a=$('#ch .av');a.style.width=a.style.height='38px';a.style.fontSize='14px';
+  show('cv');drawChat();$('#t').focus();
+}
+function back(){cur=null;show('lv');draw()}
+function drawChat(){
+  R[cur]=Date.now();sv();
+  $('#pr').textContent=on(cur)?'в мрежата':'офлайн — съобщенията ще се доставят, когато и двамата сте онлайн';
+  const l=M[cur]||[];
+  $('#ms').innerHTML=l.length?l.map(m=>`<div class="b${m.me?' me':''}">${m.img?`<img src="${m.img}" alt="Снимка">`:''}${esc(m.body)}<i>${tm(m.t)}${m.me?(m.ok?' ✓✓':' ⏳'):''}</i></div>`).join(''):'<div class="empty">Напиши първото съобщение</div>';
+  $('#ms').scrollTop=1e9;
+}
+function put(o){
+  const m={id:crypto.randomUUID(),me:1,t:Date.now(),body:'',img:'',...o};
+  (M[cur]=M[cur]||[]).push(m);sv();
+  tx(cur,{k:'m',id:m.id,t:m.t,body:m.body,img:m.img});drawChat();
+}
+function send(){const i=$('#t'),b=i.value.trim();if(!b)return;i.value='';put({body:b})}
+$('#t').addEventListener('keydown',e=>{if(e.key=='Enter')send()});
+function upImg(el){
+  const f=el.files[0];el.value='';if(!f)return;
+  const i=new Image;
+  i.onload=()=>{const s=Math.min(1,900/Math.max(i.width,i.height)),c=document.createElement('canvas');
+    c.width=i.width*s;c.height=i.height*s;c.getContext('2d').drawImage(i,0,0,c.width,c.height);
+    put({img:c.toDataURL('image/jpeg',.6)})};
+  i.src=URL.createObjectURL(f);
+}
+
+if('Notification' in window&&Notification.permission=='default')document.addEventListener('click',()=>Notification.requestPermission(),{once:true});
+U&&NAME.test(U)?start():show('au');
+</script>
+</body>
+</html>
