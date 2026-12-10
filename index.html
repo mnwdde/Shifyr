@@ -74,11 +74,10 @@ button:focus-visible{outline:2px solid var(--a)}
   </footer>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 const $=s=>document.querySelector(s), NAME=/^[a-z0-9_]{3,20}$/;
 let U=localStorage.u||'',F=JSON.parse(localStorage.f||'{}'),M=JSON.parse(localStorage.m||'{}'),R=JSON.parse(localStorage.rd||'{}');
-let peer,C={},cur=null;
+let peer,C={},pending={},cur=null;
 
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const on=n=>!!(C[n]&&C[n].open);
@@ -88,6 +87,26 @@ const show=id=>['au','lv','cv'].forEach(x=>$('#'+x).classList.toggle('hide',x!=i
 const sv=()=>{try{localStorage.f=JSON.stringify(F);localStorage.m=JSON.stringify(M);localStorage.rd=JSON.stringify(R)}catch{alert('Паметта на браузъра е пълна. Изтрий данни на сайта или по-малко снимки.')}};
 const IMG=/^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/;
 
+function loadPeerLib(){
+  return new Promise((res,rej)=>{
+    if(window.Peer)return res();
+    const urls=[
+      'https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js',
+      'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'
+    ];
+    let i=0;
+    const next=()=>{
+      if(i>=urls.length)return rej(new Error('PeerJS не можа да се зареди'));
+      const s=document.createElement('script');
+      s.src=urls[i++];
+      s.onload=()=>res();
+      s.onerror=()=>{s.remove();next()};
+      document.head.appendChild(s);
+    };
+    next();
+  });
+}
+
 function login(){
   const n=$('#u').value.trim().toLowerCase();
   if(!NAME.test(n))return $('#er').textContent='Име: 3–20 знака, само a-z, цифри и _';
@@ -96,33 +115,55 @@ function login(){
 }
 function out(){if(confirm('Излизане? Приятелите и съобщенията в този браузър се изтриват.')){localStorage.clear();location.reload()}}
 
-function start(){
+async function start(){
   show('lv');$('#me').textContent=U;
-  peer=new Peer('sc-'+U);
+  draw();
+  try{
+    await loadPeerLib();
+  }catch{
+    alert('Няма връзка с PeerJS библиотеката. Провери интернет връзката или рекламен блокер.');
+    return;
+  }
+  if(peer&&!peer.destroyed)peer.destroy();
+  peer=new Peer('sc-'+U,{secure:true});
   peer.on('open',()=>tryAll());
   peer.on('connection',wire);
-  peer.on('disconnected',()=>peer.reconnect());
+  peer.on('disconnected',()=>{if(!peer.destroyed)peer.reconnect()});
   peer.on('error',e=>{
-    if(e.type=='unavailable-id'){delete localStorage.u;U='';show('au');$('#er').textContent='Името е заето или е отворено на друго устройство.';peer.destroy()}
+    if(e.type=='unavailable-id'){
+      delete localStorage.u;U='';show('au');
+      $('#er').textContent='Името е заето или е отворено на друго устройство.';
+      peer.destroy();
+    }
   });
-  draw();
 }
 
 function wire(c){
-  const n=String(c.peer).slice(3);if(!NAME.test(n))return;
-  const up=()=>{C[n]=c;hello(n);draw()};
+  const raw=String(c.peer||'');
+  if(!raw.startsWith('sc-'))return;
+  const n=raw.slice(3);
+  if(!NAME.test(n))return;
+  pending[n]=c;
+  const up=()=>{delete pending[n];C[n]=c;hello(n);draw()};
   c.open?up():c.on('open',up);
   c.on('data',d=>got(n,d));
-  c.on('close',()=>{if(C[n]==c)delete C[n];draw()});
-  c.on('error',()=>{});
+  c.on('close',()=>{if(pending[n]==c)delete pending[n];if(C[n]==c)delete C[n];draw()});
+  c.on('error',()=>{if(pending[n]==c)delete pending[n]});
 }
 function tx(n,o){if(on(n))C[n].send(o)}
 function hello(n){const f=F[n];if(!f)return;
   if(f.st=='out')tx(n,{k:'req'});
   else if(f.st=='ok'){tx(n,{k:'req'});flush(n)}}
 function flush(n){(M[n]||[]).filter(m=>m.me&&!m.ok).forEach(m=>tx(n,{k:'m',id:m.id,t:m.t,body:m.body,img:m.img}))}
-function tryAll(){Object.keys(F).forEach(n=>{if((F[n].st=='ok'||F[n].st=='out')&&!on(n))wire(peer.connect('sc-'+n,{reliable:true}))})}
-setInterval(()=>{if(peer&&peer.open)tryAll()},10000);
+function tryAll(){
+  if(!peer||!peer.open)return;
+  Object.keys(F).forEach(n=>{
+    if((F[n].st=='ok'||F[n].st=='out')&&!on(n)&&!pending[n]){
+      wire(peer.connect('sc-'+n,{reliable:true}));
+    }
+  });
+}
+setInterval(tryAll,10000);
 
 function got(n,d){
   if(!d||typeof d!='object')return;
@@ -136,7 +177,7 @@ function got(n,d){
     if(!l.some(m=>m.id==d.id)){
       const body=typeof d.body=='string'?d.body.slice(0,5000):'',img=typeof d.img=='string'&&IMG.test(d.img)&&d.img.length<600000?d.img:'';
       l.push({id:d.id,me:0,t:+d.t||Date.now(),body,img});
-      if(document.hidden&&Notification.permission=='granted')new Notification(n,{body:body||'📷 Снимка'});
+      if(document.hidden&&'Notification' in window&&Notification.permission=='granted')new Notification(n,{body:body||'📷 Снимка'});
     }
     tx(n,{k:'ack',id:d.id});
   }else if(d.k=='ack'){const m=(M[n]||[]).find(x=>x.id==d.id);if(m)m.ok=1}
